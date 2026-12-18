@@ -320,7 +320,8 @@ var PROVIDERS = [
     base: "https://zro.moonmath.ai/v1",
     model: "deepseek-v4.1-flash",
     keyUrl: "https://zro.moonmath.ai/",
-    note: "موديلات DeepSeek."
+    note: "موديلات DeepSeek.",
+    warn: "المزوّد ده بيرفض الاتصال من المتصفح (CORS) في الغالب، فممكن يطلعلك خطأ اتصال. لو حصل كده اختار مزوّد تاني."
   }
 ];
 
@@ -454,6 +455,14 @@ function syncProviderFields() {
   elKeyHelp.appendChild(document.createTextNode("المفتاح بيتحفظ في متصفحك انت بس، ومش بيتبعت لأي حد غير المزوّد. "));
   elKeyHelp.appendChild(a);
   elKeyHelp.appendChild(document.createTextNode(" — " + p.note));
+  if (p.warn) {
+    var w = document.createElement("span");
+    w.style.display = "block";
+    w.style.marginTop = "6px";
+    w.style.color = "#ffb4a8";
+    w.textContent = "تنبيه: " + p.warn;
+    elKeyHelp.appendChild(w);
+  }
 }
 
 /* ============ المفاتيح والموديل ============ */
