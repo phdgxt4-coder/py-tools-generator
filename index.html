@@ -154,6 +154,14 @@
       <button class="btn" id="listModels" type="button">الموديلات</button>
     </div>
     <div class="models" id="modelsBox" hidden></div>
+    <div id="customBox" hidden>
+      <label class="f" for="customBase">عنوان الـ API (base URL)</label>
+      <input type="text" id="customBase" dir="ltr" placeholder="https://api.example.com/v1" spellcheck="false" autocomplete="off">
+      <label class="f" style="display:flex;gap:9px;align-items:center;cursor:pointer">
+        <input type="checkbox" id="customVision" style="width:20px;height:20px;min-height:0;accent-color:#f6b93b">
+        <span>المزوّد ده بيقبل صور</span>
+      </label>
+    </div>
     <p class="tiny" id="keyHelp"></p>
     <div class="msg-line" id="keyMsg" role="status"></div>
   </details>
@@ -192,7 +200,7 @@ var PROVIDERS = [
   { id:"google", name:"Google AI Studio", short:"Gemini", vision:true,
     base:"https://generativelanguage.googleapis.com/v1beta/openai/",
     model:"gemini-3.1-flash-lite", keyUrl:"https://aistudio.google.com/apikey",
-    note:"بيشوف الصور كمان. مجاني ضمن حد يومي." },
+    note:"بيشوف الصور. مجاني ضمن حد يومي." },
   { id:"groq", name:"Groq", short:"gpt-oss", vision:false,
     base:"https://api.groq.com/openai/v1",
     model:"openai/gpt-oss-120b", keyUrl:"https://console.groq.com/keys",
@@ -204,7 +212,26 @@ var PROVIDERS = [
   { id:"cohere", name:"Cohere", short:"Command", vision:false,
     base:"https://api.cohere.ai/compatibility/v1",
     model:"command-a-plus-05-2026", keyUrl:"https://dashboard.cohere.com/api-keys",
-    note:"نص بس." }
+    note:"نص بس." },
+  { id:"orcarouter", name:"OrcaRouter", short:"DeepSeek", vision:false,
+    base:"https://api.orcarouter.ai/v1",
+    model:"deepseek/deepseek-v4.1-flash-free", keyUrl:"https://orcarouter.ai/",
+    note:"نص بس." },
+  { id:"deepseek", name:"DeepSeek", short:"deepseek", vision:false,
+    base:"https://api.deepseek.com/v1", model:"", keyUrl:"https://platform.deepseek.com/api_keys",
+    note:"نص بس. دوس «الموديلات» واختار واحد." },
+  { id:"mistral", name:"Mistral", short:"Mistral", vision:false,
+    base:"https://api.mistral.ai/v1", model:"", keyUrl:"https://console.mistral.ai/api-keys",
+    note:"نص بس. دوس «الموديلات» واختار واحد." },
+  { id:"cerebras", name:"Cerebras", short:"Cerebras", vision:false,
+    base:"https://api.cerebras.ai/v1", model:"", keyUrl:"https://cloud.cerebras.ai/",
+    note:"نص بس. دوس «الموديلات» واختار واحد." },
+  { id:"chutes", name:"Chutes", short:"Chutes", vision:false,
+    base:"https://llm.chutes.ai/v1", model:"", keyUrl:"https://chutes.ai/",
+    note:"نص بس. دوس «الموديلات» واختار واحد." },
+  { id:"custom", name:"مخصص", short:"أي API", vision:false, custom:true,
+    base:"", model:"", keyUrl:"https://platform.openai.com/docs/api-reference",
+    note:"أي خدمة بتتكلم بنفس طريقة OpenAI." }
 ];
 
 var LS = "pytools.v2";
@@ -228,7 +255,7 @@ var SYS = [
   "لو الرسالة مش طلب كود، رد عليها عادي وقصير."
 ].join("\n");
 
-var state = { provider:"google", models:{}, keys:{}, thread:[], chatId:"" };
+var state = { provider:"google", models:{}, keys:{}, thread:[], chatId:"", custom:{base:"", model:"", vision:false} };
 
 function load(){
   try {
@@ -241,6 +268,7 @@ function load(){
     if(o.keys && typeof o.keys === "object") state.keys = o.keys;
     if(Array.isArray(o.thread)) state.thread = o.thread;
     if(typeof o.chatId === "string") state.chatId = o.chatId;
+    if(o.custom && typeof o.custom === "object") state.custom = {base:String(o.custom.base||""), model:String(o.custom.model||""), vision:!!o.custom.vision};
   } catch(e){}
 }
 function save(){
@@ -252,8 +280,16 @@ function providerById(id){
 }
 function P(){ return providerById(state.provider); }
 function modelOf(p){
+  if(p.custom) return String(state.custom.model || "").trim();
   var m = state.models[p.id];
   return (typeof m === "string" && m.trim()) ? m.trim() : p.model;
+}
+function baseOf(p){
+  var b = p.custom ? String(state.custom.base || "").trim() : p.base;
+  return b.replace(/\/+$/, "");
+}
+function seesImages(p){
+  return p.custom ? !!state.custom.vision : !!p.vision;
 }
 function keyOf(p){
   var k = state.keys[p.id];
@@ -264,7 +300,8 @@ var $ = function(id){ return document.getElementById(id); };
 var elProv=$("providers"), elKey=$("apiKey"), elModel=$("modelId"), elHelp=$("keyHelp"),
     elModels=$("modelsBox"), elKeyMsg=$("keyMsg"), elChat=$("chat"), elInput=$("input"),
     elSend=$("send"), elStatus=$("status"), elPreviews=$("previews"), elFile=$("fileInput"),
-    elWarn=$("imgWarn"), elWarnText=$("imgWarnText"), elSummary=$("setupSummary");
+    elWarn=$("imgWarn"), elWarnText=$("imgWarnText"), elSummary=$("setupSummary"),
+    elCustom=$("customBox"), elCustomBase=$("customBase"), elCustomVision=$("customVision");
 
 var pending = [];      // صور جاهزة للإرسال {dataUrl, name}
 var busy = false;
@@ -283,8 +320,8 @@ function renderProviders(){
     b.setAttribute("aria-pressed", p.id === state.provider ? "true" : "false");
     var t = document.createElement("span"); t.textContent = p.name;
     var s = document.createElement("small");
-    s.textContent = p.vision ? "بيشوف الصور" : "نص بس";
-    s.style.color = p.vision ? "#9fe8c9" : "#7f9d99";
+    s.textContent = seesImages(p) ? "بيشوف الصور" : "نص بس";
+    s.style.color = seesImages(p) ? "#9fe8c9" : "#7f9d99";
     b.appendChild(t); b.appendChild(s);
     b.addEventListener("click", function(){
       state.provider = p.id; save(); renderProviders(); syncFields(); elModels.hidden = true;
@@ -296,7 +333,9 @@ function syncFields(){
   var p = P();
   elKey.value = keyOf(p);
   elModel.value = modelOf(p);
-  elSummary.textContent = p.name + " — " + modelOf(p) + (p.vision ? " (بيشوف الصور)" : " (نص بس)");
+  elCustom.hidden = !p.custom;
+  if(p.custom){ elCustomBase.value = state.custom.base || ""; elCustomVision.checked = !!state.custom.vision; }
+  elSummary.textContent = p.name + (modelOf(p) ? " — " + modelOf(p) : "") + (seesImages(p) ? " (بيشوف الصور)" : " (نص بس)");
   elHelp.innerHTML = "";
   var a = document.createElement("a");
   a.href = p.keyUrl; a.target = "_blank"; a.rel = "noopener";
@@ -316,8 +355,15 @@ $("toggleKey").addEventListener("click", function(){
 });
 elModel.addEventListener("change", function(){
   var p = P(), v = elModel.value.trim();
+  if(p.custom){ state.custom.model = v; save(); syncFields(); return; }
   if(v && v !== p.model) state.models[p.id] = v; else delete state.models[p.id];
   save(); syncFields();
+});
+elCustomBase.addEventListener("change", function(){
+  state.custom.base = this.value.trim(); save(); syncFields();
+});
+elCustomVision.addEventListener("change", function(){
+  state.custom.vision = this.checked; save(); renderProviders(); syncFields();
 });
 
 /* ===== قائمة الموديلات ===== */
@@ -326,7 +372,7 @@ $("listModels").addEventListener("click", async function(){
   if(!key){ line(elKeyMsg,"err","حط المفتاح الأول."); return; }
   var btn = this; btn.disabled = true; var old = btn.textContent; btn.textContent = "…";
   try{
-    var res = await fetch(p.base.replace(/\/+$/,"") + "/models", {headers:{"Authorization":"Bearer "+key}});
+    var res = await fetch(baseOf(p) + "/models", {headers:{"Authorization":"Bearer "+key}});
     var body = null; try{ body = await res.json(); }catch(e){}
     if(!res.ok) throw new Error("المزوّد رفض الطلب (" + res.status + ").");
     var list = [];
@@ -380,7 +426,7 @@ elFile.addEventListener("change", async function(){
     var c = await compress(f);
     pending.push(c);
     renderPreviews();
-    if(!P().vision) showWarn();
+    if(!seesImages(P())) showWarn();
   }catch(e){ line(elKeyMsg,"err", e.message); }
 });
 
@@ -533,7 +579,9 @@ function pickCode(text){
   return best ? best + "\n" : null;
 }
 function nameFor(code, fallback){
-  var m = code.match(/^#\s*اسم الملف\s*:\s*([A-Za-z0-9_\-\.]+)/m);
+  var m = code.match(/^#\s*اسم الملف\s*:\s*([A-Za-z0-9_\-\.]+)/m)
+        || code.match(/^#\s*([A-Za-z0-9_\-]+\.py)\b/m)
+        || code.match(/^#!.*?([A-Za-z0-9_\-]+\.py)\b/m);
   var n = m ? m[1] : "";
   n = n.replace(/\.py$/,"").toLowerCase().replace(/[^a-z0-9_-]+/g,"-").replace(/^-|-$/g,"");
   return (n || fallback) + ".py";
@@ -556,7 +604,7 @@ function errText(status, body){
 }
 
 async function ask(p, key, msgs, onDelta){
-  var base = p.base.replace(/\/+$/, "");
+  var base = baseOf(p);
   var headers = {"Content-Type":"application/json","Authorization":"Bearer "+key};
   if(p.id === "openrouter"){ headers["HTTP-Referer"] = location.origin || "https://example.com"; headers["X-Title"] = "Python Chat"; }
   var ctrl = new AbortController();
@@ -679,7 +727,15 @@ function sendNow(dropImages){
     line(elKeyMsg, "err", "محتاج تحط مفتاح " + p.name + " الأول.");
     $("setupBox").open = true; elKey.focus(); return;
   }
-  if(imgs.length && !p.vision){ showWarn(); return; }
+  if(imgs.length && !seesImages(p)){ showWarn(); return; }
+  if(!modelOf(p)){
+    line(elKeyMsg, "err", "اختار اسم الموديل الأول: دوس «الموديلات» واختار واحد، أو اكتبه بنفسك.");
+    $("setupBox").open = true; elModel.focus(); return;
+  }
+  if(p.custom && !baseOf(p)){
+    line(elKeyMsg, "err", "اكتب عنوان الـ API (base URL) الأول.");
+    $("setupBox").open = true; elCustomBase.focus(); return;
+  }
   if(imgs.length && !text) text = "شوف الصورة دي وصلّح الخطأ اللي فيها.";
 
   state.thread.push({role:"user", text:text, images:imgs.map(function(x){return x.dataUrl;})});
