@@ -164,7 +164,15 @@
     </div>
     <p class="tiny" id="keyHelp"></p>
     <div class="row" style="margin-top:8px">
-      <button class="btn ghost grow" id="wipeKeys" type="button">امسح كل المفاتيح من المتصفح</button>
+      <button class="btn grow" id="makeLink" type="button">اعمل لينك تجهيز</button>
+      <button class="btn ghost grow" id="wipeKeys" type="button">امسح المفاتيح</button>
+    </div>
+    <div id="linkBox" hidden style="margin-top:8px">
+      <p class="tiny" style="margin:0 0 6px;color:#f8d489">اللينك ده فيه مفاتيحك: ابعته لنفسك بس، ومتحطّهوش في مكان عام.</p>
+      <div class="row">
+        <input type="text" id="linkOut" class="grow" readonly dir="ltr" style="font-size:12px">
+        <button class="btn" id="copyLink" type="button">نسخ</button>
+      </div>
     </div>
     <p class="tiny" id="importNote" hidden></p>
     <div class="msg-line" id="keyMsg" role="status"></div>
@@ -831,6 +839,35 @@ function runImportFromHash(){
   $("setupBox").open = !res.ok;
   if(res.ok) setTimeout(function(){ note.hidden = true; }, 8000);
 }
+
+function b64urlEncode(str){
+  var bytes = new TextEncoder().encode(str);
+  var bin = "";
+  for(var i=0;i<bytes.length;i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+$("makeLink").addEventListener("click", function(){
+  var keys = {};
+  Object.keys(state.keys).forEach(function(id){ if(state.keys[id]) keys[id] = state.keys[id]; });
+  if(!Object.keys(keys).length){ line(elKeyMsg, "err", "مفيش مفاتيح في المتصفح تعملها لينك."); return; }
+  var payload = {v:1, provider:state.provider, keys:keys};
+  var models = {};
+  Object.keys(state.models).forEach(function(id){ if(state.models[id]) models[id] = state.models[id]; });
+  if(Object.keys(models).length) payload.models = models;
+  if(state.custom && (state.custom.base || state.custom.model)) payload.custom = state.custom;
+  var url = location.origin + location.pathname + "#setup=" + b64urlEncode(JSON.stringify(payload));
+  $("linkOut").value = url;
+  $("linkBox").hidden = false;
+  line(elKeyMsg, "ok", "اللينك جاهز. افتحه على أي جهاز وهتلاقي المفاتيح اتحمّلت.");
+});
+
+$("copyLink").addEventListener("click", async function(){
+  var b = this;
+  try{ await navigator.clipboard.writeText($("linkOut").value); b.textContent = "اتنسخ ✓"; }
+  catch(e){ $("linkOut").select(); b.textContent = "اختار وانسخ"; }
+  setTimeout(function(){ b.textContent = "نسخ"; }, 1600);
+});
 
 $("wipeKeys").addEventListener("click", function(){
   if(!confirm("تمسح كل المفاتيح من المتصفح؟")) return;
