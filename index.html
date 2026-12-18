@@ -846,6 +846,7 @@ renderProviders();
 syncFields();
 renderThread();
 runImportFromHash();
+window.addEventListener("hashchange", runImportFromHash);
 if(!keyOf(P())){ $("setupBox").open = true; }
 </script>
 </body>
