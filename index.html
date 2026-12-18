@@ -167,7 +167,8 @@
     direction:ltr;text-align:left;
     font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
     font-size:12.5px;line-height:1.6;color:#dff3ef;margin:0;
-    white-space:pre;
+    white-space:pre-wrap;
+    overflow-wrap:anywhere;
   }
   .sect{margin-top:14px}
   .sect h3{font-size:14px;margin:0 0 4px;color:#f8d489}
@@ -629,7 +630,14 @@ function splitSections(text) {
       cur.body.push(line);
     }
   }
-  out.forEach(function (s) { s.body = s.body.join("\n").trim(); });
+  out.forEach(function (s) {
+    var kept = [];
+    s.body.forEach(function (ln) {
+      if (/^\s*```/.test(ln)) return;
+      kept.push(ln);
+    });
+    s.body = kept.join("\n").trim();
+  });
   return out;
 }
 
