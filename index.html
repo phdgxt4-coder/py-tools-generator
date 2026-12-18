@@ -312,16 +312,6 @@ var PROVIDERS = [
     model: "command-a-plus-05-2026",
     keyUrl: "https://dashboard.cohere.com/api-keys",
     note: "فيه طبقة تجريبية مجانية."
-  },
-  {
-    id: "zro",
-    name: "Zro (MoonMath)",
-    short: "DeepSeek",
-    base: "https://zro.moonmath.ai/v1",
-    model: "deepseek-v4.1-flash",
-    keyUrl: "https://zro.moonmath.ai/",
-    note: "موديلات DeepSeek.",
-    warn: "المزوّد ده بيرفض الاتصال من المتصفح (CORS) في الغالب، فممكن يطلعلك خطأ اتصال. لو حصل كده اختار مزوّد تاني."
   }
 ];
 
@@ -651,34 +641,52 @@ function findSection(sections, words) {
 }
 
 /* يرجع {code, truncated, why} */
+function fencedBlocks(text) {
+  var blocks = [];
+  var i = 0;
+  while (true) {
+    var st = text.indexOf(FENCE, i);
+    if (st === -1) break;
+    var en = text.indexOf(FENCE, st + 3);
+    if (en === -1) return { blocks: blocks, unterminated: true };
+    blocks.push({ start: st, body: text.slice(st + 3, en) });
+    i = en + 3;
+  }
+  return { blocks: blocks, unterminated: false };
+}
+
+function looksLikePython(code) {
+  return /(^|\n)\s*(#|import |from |def |class |print\s*\(|for |while |if |with |try:)/.test(code);
+}
+
 function extractCode(text) {
-  var openIdx = text.indexOf(FENCE);
-  var code = "";
-  var truncated = false;
-  var why = "";
-
-  if (openIdx !== -1) {
-    var afterOpen = text.slice(openIdx + 3);
-    var closeIdx = afterOpen.indexOf(FENCE);
-    if (closeIdx === -1) {
-      return { code: "", truncated: true, why: "بلوك الكود مفتوح ومتقفلش، يعني الرد اتقطع." };
+  var headIdx = text.search(/##\s*الكود/);
+  var res = fencedBlocks(text);
+  if (res.unterminated) {
+    return { code: "", truncated: true, why: "بلوك الكود مفتوح ومتقفلش، يعني الرد اتقطع." };
+  }
+  var chosen = null;
+  if (headIdx !== -1) {
+    for (var i = 0; i < res.blocks.length; i++) {
+      if (res.blocks[i].start > headIdx) { chosen = res.blocks[i]; break; }
     }
-    code = afterOpen.slice(0, closeIdx);
-    code = code.replace(/^[a-zA-Z0-9_+-]*\s*\n/, "");
-  } else {
-    var idx = text.search(/##\s*الكود/);
-    if (idx === -1) {
-      return { code: "", truncated: true, why: "مفيش كود في الرد أصلًا." };
-    }
-    code = text.slice(idx).replace(/^##\s*الكود[^\n]*\n/, "");
-    var cut = code.search(/\n##\s/);
-    if (cut !== -1) code = code.slice(0, cut);
+  }
+  if (!chosen && res.blocks.length) {
+    chosen = res.blocks.reduce(function (a, b) { return b.body.length > a.body.length ? b : a; });
+  }
+  if (!chosen) {
+    if (headIdx === -1) return { code: "", truncated: true, why: "مفيش كود في الرد أصلًا." };
+    var rest = text.slice(headIdx).replace(/^##\s*الكود[^\n]*\n/, "").replace(/^\s*\n+/, "");
+    var cut = rest.search(/\n##\s/);
+    if (cut !== -1) rest = rest.slice(0, cut);
+    rest = rest.replace(/\s+$/, "");
+    if (!rest) return { code: "", truncated: true, why: "بلوك الكود فاضي." };
+    chosen = { body: rest };
   }
 
+  var code = String(chosen.body).replace(/^\s*[a-zA-Z0-9_+-]{0,12}\s*\n/, "");
   code = code.replace(/^\s*\n+/, "").replace(/\s+$/, "");
-  if (!code) {
-    return { code: "", truncated: true, why: "بلوك الكود فاضي." };
-  }
+  if (!code) return { code: "", truncated: true, why: "بلوك الكود فاضي." };
 
   var check = bracketsBalanced(code);
   if (!check.ok) {
@@ -687,10 +695,10 @@ function extractCode(text) {
   if (code.length < 80) {
     return { code: code, truncated: true, why: "الكود قصير أوي، يعني الرد اتقطع." };
   }
-  if (!/(^|\n)\s*(def |class |import |from )/.test(code) && !/print\s*\(/.test(code)) {
+  if (!looksLikePython(code)) {
     return { code: code, truncated: true, why: "اللي رجع مش كود بايثون كامل." };
   }
-  return { code: code, truncated: truncated, why: why };
+  return { code: code, truncated: false, why: "" };
 }
 
 function bracketsBalanced(code) {
