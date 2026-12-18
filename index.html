@@ -293,6 +293,10 @@ function baseOf(p){
   var b = p.custom ? String(state.custom.base || "").trim() : p.base;
   return b.replace(/\/+$/, "");
 }
+function recipientId(p){
+  if(p.custom) return "custom:" + baseOf(p).toLowerCase();
+  return p.id;
+}
 function seesImages(p){
   return p.custom ? !!state.custom.vision : !!p.vision;
 }
@@ -338,7 +342,12 @@ function switchProvider(id){
   if(state.thread.length){
     var ok = confirm("المحادثة اللي فاتت اتبعتت لـ " + P().name + ". لو كمّلت مع " + next.name +
       "، الكلام اللي فات هيتبعتلهم كمان (الصور مش هتتبعت). نبدأ محادثة جديدة؟");
-    if(ok){ state.thread = []; }
+    if(!ok){
+      renderProviders(); syncFields();
+      elModels.hidden = true;
+      return;
+    }
+    state.thread = [];
   }
   state.provider = next.id; save(); renderProviders(); syncFields();
   elModels.hidden = true; renderThread();
@@ -378,10 +387,14 @@ elModel.addEventListener("change", function(){
 });
 elCustomBase.addEventListener("change", function(){
   var v = this.value.trim();
-  if(v && v !== state.custom.base && state.thread.length){
-    if(confirm("العنوان ده بيودّي لشركة تانية. نبدأ محادثة جديدة بدل ما نبعت الكلام القديم لهم؟")){
-      state.thread = [];
+  var old = state.custom.base || "";
+  if(v === old) return;
+  if(state.thread.length){
+    if(!confirm("العنوان ده بيودّي لشركة تانية. نبدأ محادثة جديدة بدل ما نبعت الكلام القديم لهم؟")){
+      this.value = old;
+      return;
     }
+    state.thread = [];
   }
   state.custom.base = v; save(); syncFields(); renderThread();
 });
@@ -691,7 +704,7 @@ function apiMessages(p){
   var out = [{role:"system", content:SYS}];
   state.thread.forEach(function(m){
     if(m.role === "user"){
-      var ownImages = (m.images && m.images.length) ? (m.imagesTo === p.id ? m.images : []) : [];
+      var ownImages = (m.images && m.images.length) ? (m.imagesTo === recipientId(p) ? m.images : []) : [];
       if(ownImages.length){
         var parts = [];
         if(m.text) parts.push({type:"text", text:m.text});
@@ -762,7 +775,7 @@ function sendNow(dropImages){
   }
   if(imgs.length && !text) text = "شوف الصورة دي وصلّح الخطأ اللي فيها.";
 
-  state.thread.push({role:"user", text:text, images:imgs.map(function(x){return x.dataUrl;}), imagesTo:p.id});
+  state.thread.push({role:"user", text:text, images:imgs.map(function(x){return x.dataUrl;}), imagesTo:recipientId(p)});
   elInput.value = ""; elInput.style.height = "auto";
   pending = []; renderPreviews(); hideWarn();
   line(elKeyMsg, "ok", "");
