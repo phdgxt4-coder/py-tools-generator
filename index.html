@@ -163,6 +163,10 @@
       </label>
     </div>
     <p class="tiny" id="keyHelp"></p>
+    <div class="row" style="margin-top:8px">
+      <button class="btn ghost grow" id="wipeKeys" type="button">امسح كل المفاتيح من المتصفح</button>
+    </div>
+    <p class="tiny" id="importNote" hidden></p>
     <div class="msg-line" id="keyMsg" role="status"></div>
   </details>
 
@@ -762,11 +766,86 @@ $("newChat").addEventListener("click", function(){
   elInput.focus();
 });
 
+/* ===== تجهيز المفاتيح من لينك ===== */
+function b64urlDecode(str){
+  var t = String(str).replace(/-/g, "+").replace(/_/g, "/");
+  while(t.length % 4) t += "=";
+  var bin = atob(t);
+  var bytes = new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder("utf-8").decode(bytes);
+}
+
+function applySetup(payload){
+  var data;
+  try{ data = JSON.parse(b64urlDecode(payload)); }
+  catch(e){ return {ok:false, why:"اللينك مش مقروء."}; }
+  if(!data || typeof data !== "object") return {ok:false, why:"مفيش بيانات في اللينك."};
+  var applied = [];
+  var keys = data.keys && typeof data.keys === "object" ? data.keys : {};
+  var known = {};
+  PROVIDERS.forEach(function(p){ known[p.id] = true; });
+  Object.keys(keys).forEach(function(id){
+    if(!known[id]) return;
+    var v = keys[id];
+    if(typeof v !== "string" || v.length < 8) return;
+    state.keys[id] = v.trim();
+    applied.push(id);
+  });
+  if(data.models && typeof data.models === "object"){
+    Object.keys(data.models).forEach(function(id){
+      if(known[id] && typeof data.models[id] === "string") state.models[id] = data.models[id].trim();
+    });
+  }
+  if(data.custom && typeof data.custom === "object"){
+    if(typeof data.custom.base === "string") state.custom.base = data.custom.base.trim();
+    if(typeof data.custom.model === "string") state.custom.model = data.custom.model.trim();
+    if(data.custom.vision) state.custom.vision = true;
+    applied.push("custom");
+  }
+  if(typeof data.provider === "string" && known[data.provider]) state.provider = data.provider;
+  if(!applied.length) return {ok:false, why:"اللينك مفيهوش مفاتيح أعرفها."};
+  save();
+  return {ok:true, applied:applied};
+}
+
+function runImportFromHash(){
+  var h = location.hash || "";
+  var m = h.match(/#setup=([^&]+)/);
+  if(!m) return;
+  var res = applySetup(m[1]);
+  try{ history.replaceState(null, "", location.pathname + location.search); }catch(e){ location.hash = ""; }
+  var note = $("importNote");
+  if(note){
+    note.hidden = false;
+    if(res.ok){
+      var names = res.applied.map(function(id){ return providerById(id).name; }).join("، ");
+      note.textContent = "تم تجهيز المفاتيح: " + names + ". مفيش حاجة محتاجة تكتبها.";
+      note.style.color = "#9fe8c9";
+    }else{
+      note.textContent = "اللينك مش نافع: " + res.why;
+      note.style.color = "#ffd6d0";
+    }
+  }
+  renderProviders(); syncFields(); renderThread();
+  $("setupBox").open = !res.ok;
+  if(res.ok) setTimeout(function(){ note.hidden = true; }, 8000);
+}
+
+$("wipeKeys").addEventListener("click", function(){
+  if(!confirm("تمسح كل المفاتيح من المتصفح؟")) return;
+  state.keys = {}; save(); syncFields(); renderProviders();
+  var note = $("importNote");
+  note.hidden = false; note.style.color = "#ffd6d0";
+  note.textContent = "اتمسحت كل المفاتيح من المتصفح.";
+});
+
 /* ===== تشغيل ===== */
 load();
 renderProviders();
 syncFields();
 renderThread();
+runImportFromHash();
 if(!keyOf(P())){ $("setupBox").open = true; }
 </script>
 </body>
