@@ -287,7 +287,8 @@ var PROVIDERS = [
     base: "https://generativelanguage.googleapis.com/v1beta/openai/",
     model: "gemini-3.1-flash-lite",
     keyUrl: "https://aistudio.google.com/apikey",
-    note: "مجاني ضمن حد يومي."
+    note: "مجاني ضمن حد يومي.",
+    tested: "اتقاس: ٢ من ٣ سكربتات اشتغلت زي ما هي"
   },
   {
     id: "groq",
@@ -296,7 +297,8 @@ var PROVIDERS = [
     base: "https://api.groq.com/openai/v1",
     model: "openai/gpt-oss-120b",
     keyUrl: "https://console.groq.com/keys",
-    note: "سريع جدًا، ومجاني ضمن حد يومي."
+    note: "سريع جدًا، ومجاني ضمن حد يومي.",
+    tested: "اتقاس: ٢ من ٣ سكربتات اشتغلت زي ما هي — أحسن النتايج"
   },
   {
     id: "openrouter",
@@ -305,7 +307,8 @@ var PROVIDERS = [
     base: "https://openrouter.ai/api/v1",
     model: "nvidia/nemotron-3-ultra-550b-a55b:free",
     keyUrl: "https://openrouter.ai/keys",
-    note: "فيه موديلات مجانية مكتوب على اسمها :free."
+    note: "فيه موديلات مجانية مكتوب على اسمها :free.",
+    tested: "ما اتقاسش لسه"
   },
   {
     id: "cohere",
@@ -314,7 +317,8 @@ var PROVIDERS = [
     base: "https://api.cohere.ai/compatibility/v1",
     model: "command-a-plus-05-2026",
     keyUrl: "https://dashboard.cohere.com/api-keys",
-    note: "فيه طبقة تجريبية مجانية."
+    note: "فيه طبقة تجريبية مجانية.",
+    tested: "ما اتقاسش لسه"
   }
 ];
 
@@ -328,7 +332,7 @@ var EXAMPLES = [
 ];
 
 /* ============ الحالة ============ */
-var state = { provider: "google", models: {}, keys: {}, history: [], notes: "" };
+var state = { provider: "groq", models: {}, keys: {}, history: [], notes: "" };
 
 function loadState() {
   try {
@@ -420,6 +424,12 @@ function renderProviders() {
     s.textContent = p.short;
     b.appendChild(t);
     b.appendChild(s);
+    if (p.tested) {
+      var te = document.createElement("small");
+      te.textContent = p.tested;
+      te.style.color = p.id === "groq" ? "#9fe8c9" : "#7f9d99";
+      b.appendChild(te);
+    }
     b.addEventListener("click", function () {
       state.provider = p.id;
       saveState();
@@ -445,6 +455,13 @@ function syncProviderFields() {
   a.rel = "noopener";
   a.textContent = "هات مفتاح مجاني من هنا";
   a.style.color = "#f8d489";
+  if (p.id === "groq") {
+    var best = document.createElement("span");
+    best.style.display = "block";
+    best.style.color = "#9fe8c9";
+    best.textContent = "ده الافتراضي لأنه أحسن واحد في التجربة: طلّع سكربتات اشتغلت من غير تعديل.";
+    elKeyHelp.appendChild(best);
+  }
   elKeyHelp.appendChild(document.createTextNode("المفتاح بيتحفظ في متصفحك انت بس، ومش بيتبعت لأي حد غير المزوّد. "));
   elKeyHelp.appendChild(a);
   elKeyHelp.appendChild(document.createTextNode(" — " + p.note));
