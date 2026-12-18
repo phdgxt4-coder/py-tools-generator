@@ -164,19 +164,12 @@
     </div>
     <p class="tiny" id="keyHelp"></p>
     <div class="row" style="margin-top:8px">
-      <button class="btn grow" id="makeLink" type="button">اعمل لينك تجهيز</button>
-      <button class="btn ghost grow" id="wipeKeys" type="button">امسح المفاتيح</button>
+      <button class="btn ghost grow" id="wipeKeys" type="button">امسح المفاتيح من المتصفح</button>
     </div>
-    <div id="linkBox" hidden style="margin-top:8px">
-      <p class="tiny" style="margin:0 0 6px;color:#f8d489">اللينك ده فيه مفاتيحك: ابعته لنفسك بس، ومتحطّهوش في مكان عام.</p>
-      <div class="row">
-        <input type="text" id="linkOut" class="grow" readonly dir="ltr" style="font-size:12px">
-        <button class="btn" id="copyLink" type="button">نسخ</button>
-      </div>
-    </div>
-    <p class="tiny" id="importNote" hidden></p>
     <div class="msg-line" id="keyMsg" role="status"></div>
   </details>
+
+  <p class="tiny" id="dataLine" style="margin:2px 0 6px"></p>
 
   <main id="chat" aria-live="polite"></main>
 
@@ -335,12 +328,22 @@ function renderProviders(){
     s.textContent = seesImages(p) ? "بيشوف الصور" : "نص بس";
     s.style.color = seesImages(p) ? "#9fe8c9" : "#7f9d99";
     b.appendChild(t); b.appendChild(s);
-    b.addEventListener("click", function(){
-      state.provider = p.id; save(); renderProviders(); syncFields(); elModels.hidden = true;
-    });
+    b.addEventListener("click", function(){ switchProvider(p.id); });
     elProv.appendChild(b);
   });
 }
+function switchProvider(id){
+  var next = providerById(id);
+  if(next.id === state.provider) return;
+  if(state.thread.length){
+    var ok = confirm("المحادثة اللي فاتت اتبعتت لـ " + P().name + ". لو كمّلت مع " + next.name +
+      "، الكلام اللي فات هيتبعتلهم كمان (الصور مش هتتبعت). نبدأ محادثة جديدة؟");
+    if(ok){ state.thread = []; }
+  }
+  state.provider = next.id; save(); renderProviders(); syncFields();
+  elModels.hidden = true; renderThread();
+}
+
 function syncFields(){
   var p = P();
   elKey.value = keyOf(p);
@@ -348,6 +351,8 @@ function syncFields(){
   elCustom.hidden = !p.custom;
   if(p.custom){ elCustomBase.value = state.custom.base || ""; elCustomVision.checked = !!state.custom.vision; }
   elSummary.textContent = p.name + (modelOf(p) ? " — " + modelOf(p) : "") + (seesImages(p) ? " (بيشوف الصور)" : " (نص بس)");
+  var dl = $("dataLine");
+  if(dl) dl.textContent = "اللي بتكتبه وأي صورة بتبعتها بيروحوا لـ " + (p.custom ? "المزوّد اللي كتبت عنوانه" : p.name) + ".";
   elHelp.innerHTML = "";
   var a = document.createElement("a");
   a.href = p.keyUrl; a.target = "_blank"; a.rel = "noopener";
@@ -372,7 +377,13 @@ elModel.addEventListener("change", function(){
   save(); syncFields();
 });
 elCustomBase.addEventListener("change", function(){
-  state.custom.base = this.value.trim(); save(); syncFields();
+  var v = this.value.trim();
+  if(v && v !== state.custom.base && state.thread.length){
+    if(confirm("العنوان ده بيودّي لشركة تانية. نبدأ محادثة جديدة بدل ما نبعت الكلام القديم لهم؟")){
+      state.thread = [];
+    }
+  }
+  state.custom.base = v; save(); syncFields(); renderThread();
 });
 elCustomVision.addEventListener("change", function(){
   state.custom.vision = this.checked; save(); renderProviders(); syncFields();
@@ -676,14 +687,15 @@ async function ask(p, key, msgs, onDelta){
   return {text:full, finish:finish};
 }
 
-function apiMessages(){
+function apiMessages(p){
   var out = [{role:"system", content:SYS}];
   state.thread.forEach(function(m){
     if(m.role === "user"){
-      if(m.images && m.images.length){
+      var ownImages = (m.images && m.images.length) ? (m.imagesTo === p.id ? m.images : []) : [];
+      if(ownImages.length){
         var parts = [];
         if(m.text) parts.push({type:"text", text:m.text});
-        m.images.forEach(function(src){ parts.push({type:"image_url", image_url:{url:src}}); });
+        ownImages.forEach(function(src){ parts.push({type:"image_url", image_url:{url:src}}); });
         out.push({role:"user", content:parts});
       }else{
         out.push({role:"user", content:m.text || ""});
@@ -709,7 +721,7 @@ async function runModel(){
   busy = true; elSend.disabled = true;
 
   try{
-    var out = await ask(p, key, apiMessages(), function(txt){
+    var out = await ask(p, key, apiMessages(p), function(txt){
       bodyEl.textContent = txt;
       scrollDown();
     });
@@ -750,7 +762,7 @@ function sendNow(dropImages){
   }
   if(imgs.length && !text) text = "شوف الصورة دي وصلّح الخطأ اللي فيها.";
 
-  state.thread.push({role:"user", text:text, images:imgs.map(function(x){return x.dataUrl;})});
+  state.thread.push({role:"user", text:text, images:imgs.map(function(x){return x.dataUrl;}), imagesTo:p.id});
   elInput.value = ""; elInput.style.height = "auto";
   pending = []; renderPreviews(); hideWarn();
   line(elKeyMsg, "ok", "");
@@ -774,107 +786,11 @@ $("newChat").addEventListener("click", function(){
   elInput.focus();
 });
 
-/* ===== تجهيز المفاتيح من لينك ===== */
-function b64urlDecode(str){
-  var t = String(str).replace(/-/g, "+").replace(/_/g, "/");
-  while(t.length % 4) t += "=";
-  var bin = atob(t);
-  var bytes = new Uint8Array(bin.length);
-  for(var i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder("utf-8").decode(bytes);
-}
-
-function applySetup(payload){
-  var data;
-  try{ data = JSON.parse(b64urlDecode(payload)); }
-  catch(e){ return {ok:false, why:"اللينك مش مقروء."}; }
-  if(!data || typeof data !== "object") return {ok:false, why:"مفيش بيانات في اللينك."};
-  var applied = [];
-  var keys = data.keys && typeof data.keys === "object" ? data.keys : {};
-  var known = {};
-  PROVIDERS.forEach(function(p){ known[p.id] = true; });
-  Object.keys(keys).forEach(function(id){
-    if(!known[id]) return;
-    var v = keys[id];
-    if(typeof v !== "string" || v.length < 8) return;
-    state.keys[id] = v.trim();
-    applied.push(id);
-  });
-  if(data.models && typeof data.models === "object"){
-    Object.keys(data.models).forEach(function(id){
-      if(known[id] && typeof data.models[id] === "string") state.models[id] = data.models[id].trim();
-    });
-  }
-  if(data.custom && typeof data.custom === "object"){
-    if(typeof data.custom.base === "string") state.custom.base = data.custom.base.trim();
-    if(typeof data.custom.model === "string") state.custom.model = data.custom.model.trim();
-    if(data.custom.vision) state.custom.vision = true;
-    applied.push("custom");
-  }
-  if(typeof data.provider === "string" && known[data.provider]) state.provider = data.provider;
-  if(!applied.length) return {ok:false, why:"اللينك مفيهوش مفاتيح أعرفها."};
-  save();
-  return {ok:true, applied:applied};
-}
-
-function runImportFromHash(){
-  var h = location.hash || "";
-  var m = h.match(/#setup=([^&]+)/);
-  if(!m) return;
-  var res = applySetup(m[1]);
-  try{ history.replaceState(null, "", location.pathname + location.search); }catch(e){ location.hash = ""; }
-  var note = $("importNote");
-  if(note){
-    note.hidden = false;
-    if(res.ok){
-      var names = res.applied.map(function(id){ return providerById(id).name; }).join("، ");
-      note.textContent = "تم تجهيز المفاتيح: " + names + ". مفيش حاجة محتاجة تكتبها.";
-      note.style.color = "#9fe8c9";
-    }else{
-      note.textContent = "اللينك مش نافع: " + res.why;
-      note.style.color = "#ffd6d0";
-    }
-  }
-  renderProviders(); syncFields(); renderThread();
-  $("setupBox").open = !res.ok;
-  if(res.ok) setTimeout(function(){ note.hidden = true; }, 8000);
-}
-
-function b64urlEncode(str){
-  var bytes = new TextEncoder().encode(str);
-  var bin = "";
-  for(var i=0;i<bytes.length;i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-$("makeLink").addEventListener("click", function(){
-  var keys = {};
-  Object.keys(state.keys).forEach(function(id){ if(state.keys[id]) keys[id] = state.keys[id]; });
-  if(!Object.keys(keys).length){ line(elKeyMsg, "err", "مفيش مفاتيح في المتصفح تعملها لينك."); return; }
-  var payload = {v:1, provider:state.provider, keys:keys};
-  var models = {};
-  Object.keys(state.models).forEach(function(id){ if(state.models[id]) models[id] = state.models[id]; });
-  if(Object.keys(models).length) payload.models = models;
-  if(state.custom && (state.custom.base || state.custom.model)) payload.custom = state.custom;
-  var url = location.origin + location.pathname + "#setup=" + b64urlEncode(JSON.stringify(payload));
-  $("linkOut").value = url;
-  $("linkBox").hidden = false;
-  line(elKeyMsg, "ok", "اللينك جاهز. افتحه على أي جهاز وهتلاقي المفاتيح اتحمّلت.");
-});
-
-$("copyLink").addEventListener("click", async function(){
-  var b = this;
-  try{ await navigator.clipboard.writeText($("linkOut").value); b.textContent = "اتنسخ ✓"; }
-  catch(e){ $("linkOut").select(); b.textContent = "اختار وانسخ"; }
-  setTimeout(function(){ b.textContent = "نسخ"; }, 1600);
-});
-
+/* ===== مسح المفاتيح ===== */
 $("wipeKeys").addEventListener("click", function(){
   if(!confirm("تمسح كل المفاتيح من المتصفح؟")) return;
   state.keys = {}; save(); syncFields(); renderProviders();
-  var note = $("importNote");
-  note.hidden = false; note.style.color = "#ffd6d0";
-  note.textContent = "اتمسحت كل المفاتيح من المتصفح.";
+  line(elKeyMsg, "ok", "اتمسحت كل المفاتيح من المتصفح.");
 });
 
 /* ===== تشغيل ===== */
@@ -882,8 +798,6 @@ load();
 renderProviders();
 syncFields();
 renderThread();
-runImportFromHash();
-window.addEventListener("hashchange", runImportFromHash);
 if(!keyOf(P())){ $("setupBox").open = true; }
 </script>
 </body>
